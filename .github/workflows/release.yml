@@ -12,5 +12,5 @@ permissions:
 
 jobs:
   release:
-    uses: mc-mysterria/mysterria-jars/.github/workflows/plugin-release.yml@main
+    uses: mc-mysterria/.github/.github/workflows/plugin-release.yml@main
     secrets: inherit
