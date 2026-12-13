@@ -1,7 +1,7 @@
 name: MysterriaDelivery
 version: '${version}'
 main: net.mysterria.delivery.MysterriaDelivery
-api-version: '26.3'
+api-version: '26.4'
 authors: [ Mysterria ]
 description: "Automated delivery system for Mysterria purchases"
 website: "https://mysterria.net"

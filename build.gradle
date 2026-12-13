@@ -17,7 +17,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    compileOnly("io.papermc.paper:paper-api:26.4.build.+")
     compileOnly("dev.ua.uaproject.catwalk:catwalk:0.9-SNAPSHOT")
     compileOnly("io.javalin:javalin:7.2.3")
     compileOnly("io.javalin.community.openapi:openapi-specification:7.2.3")
@@ -39,7 +39,7 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks {
     runServer {
-        minecraftVersion("26.3")
+        minecraftVersion("26.4")
     }
 }
 
