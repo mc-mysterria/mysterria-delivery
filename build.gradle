@@ -14,6 +14,11 @@ repositories {
         name = "papermc-repo"
         url = "https://repo.papermc.io/repository/maven-public/"
     }
+    maven {
+        name = "lumine"
+        url = "https://mvn.lumine.io/repository/maven-public/"
+        content { includeGroupAndSubgroups("net.playavalon") }
+    }
 }
 
 dependencies {
@@ -23,6 +28,7 @@ dependencies {
     compileOnly("io.javalin.community.openapi:openapi-specification:7.2.3")
     compileOnly("com.fasterxml.jackson.core:jackson-databind:2.22.4")
     compileOnly("net.luckperms:api:5.5")
+    compileOnly("net.playavalon:MythicDungeons:2.0.1-SNAPSHOT") { transitive = false }
 
     compileOnly("org.projectlombok:lombok:1.18.48")
     annotationProcessor("org.projectlombok:lombok:1.18.48")

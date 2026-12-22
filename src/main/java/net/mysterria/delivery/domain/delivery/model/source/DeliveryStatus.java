@@ -9,7 +9,7 @@ import lombok.RequiredArgsConstructor;
 public enum DeliveryStatus {
     DELIVERED(HttpStatus.OK, "Delivered"),
     ALREADY_DELIVERED(HttpStatus.OK, "Purchase was already delivered"),
-    QUEUED(HttpStatus.ACCEPTED, "Player is offline, delivery queued until they join");
+    QUEUED(HttpStatus.ACCEPTED, "Queued until the player is online and outside dungeons and the prologue");
 
     private final HttpStatus httpStatus;
     private final String message;

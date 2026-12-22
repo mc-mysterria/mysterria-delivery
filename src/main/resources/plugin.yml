@@ -6,6 +6,7 @@ authors: [ Mysterria ]
 description: "Automated delivery system for Mysterria purchases"
 website: "https://mysterria.net"
 depend: [ CatWalk, LuckPerms ]
+softdepend: [ MythicDungeons ]
 permissions:
   mysterria.delivery.admin:
     description: "Permission to manage MysterriaDelivery"

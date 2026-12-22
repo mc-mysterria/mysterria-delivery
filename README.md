@@ -131,9 +131,9 @@ Commands support the following placeholders:
 
 ## Queue System
 
-- Items, keys, and tools are queued if the player is offline
-- Queue is saved to `queue.json` and persists across restarts
-- Deliveries are processed automatically when player joins
+- Items, keys, tools and vote rewards are queued if the player is offline, dead, inside a MythicDungeons instance or in the onboarding prologue
+- Queue is saved to `ledger.json` and persists across restarts
+- Deliveries are processed automatically when the player joins, or within five seconds of leaving the dungeon or the prologue
 - Failed deliveries are retried up to `maxRetries` times
 
 ## Adding New Services

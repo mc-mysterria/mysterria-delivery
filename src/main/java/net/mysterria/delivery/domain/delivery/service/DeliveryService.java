@@ -16,7 +16,9 @@ import net.mysterria.delivery.domain.delivery.model.QueuedDelivery;
 import net.mysterria.delivery.domain.delivery.model.VoteReward;
 import net.mysterria.delivery.domain.delivery.model.source.DeliveryStatus;
 import net.mysterria.delivery.domain.delivery.model.source.ServiceCategory;
+import net.playavalon.mythicdungeons.api.MythicDungeonsService;
 import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 
 import java.time.Duration;
@@ -24,9 +26,11 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -36,11 +40,14 @@ import java.util.function.Function;
 public class DeliveryService {
 
     private static final Duration DEFAULT_DURATION = Duration.ofDays(30);
+    private static final NamespacedKey ONBOARDING = new NamespacedKey("mysterria", "onboarding");
+    private static final long HELD_RECHECK_TICKS = 100;
 
     private final MysterriaDelivery plugin;
     private final LuckPerms luckPerms;
     private final DeliveryLedger ledger;
     private final AnnouncementService announcements;
+    private final Set<UUID> held = new HashSet<>();
     @Setter
     private DeliveryConfig config;
 
@@ -58,8 +65,11 @@ public class DeliveryService {
             return existing;
         }
         Player player = Bukkit.getPlayer(playerUuid);
-        if (player == null) {
+        if (player == null || wouldLoseItems(player)) {
             ledger.queue(queued(request.getPurchaseId(), playerUuid, request.getNickname(), request, null));
+            if (player != null) {
+                deliverLater(playerUuid);
+            }
             return DeliveryResult.of(request.getPurchaseId(), DeliveryStatus.QUEUED);
         }
         return runItem(player, request);
@@ -78,8 +88,11 @@ public class DeliveryService {
             return existing;
         }
         Player player = Bukkit.getPlayer(playerUuid);
-        if (player == null) {
+        if (player == null || wouldLoseItems(player)) {
             ledger.queue(queued(reward.getPurchaseId(), playerUuid, reward.getPlayer(), null, reward));
+            if (player != null) {
+                deliverLater(playerUuid);
+            }
             return DeliveryResult.of(reward.getPurchaseId(), DeliveryStatus.QUEUED);
         }
         return runVote(player, reward);
@@ -103,8 +116,16 @@ public class DeliveryService {
                 .toList());
     }
 
-    public void deliverQueued(Player player) {
-        for (QueuedDelivery delivery : ledger.takeQueued(player.getUniqueId())) {
+    public void deliverQueued(UUID playerUuid) {
+        Player player = Bukkit.getPlayer(playerUuid);
+        if (player == null) {
+            return;
+        }
+        if (wouldLoseItems(player)) {
+            deliverLater(playerUuid);
+            return;
+        }
+        for (QueuedDelivery delivery : ledger.takeQueued(playerUuid)) {
             try {
                 if (delivery.getPurchaseRequest() != null) {
                     runItem(player, delivery.getPurchaseRequest());
@@ -123,6 +144,24 @@ public class DeliveryService {
 
     public List<QueuedDelivery> failedDeliveries() {
         return ledger.failed();
+    }
+
+    private void deliverLater(UUID playerUuid) {
+        if (held.add(playerUuid)) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                held.remove(playerUuid);
+                deliverQueued(playerUuid);
+            }, HELD_RECHECK_TICKS);
+        }
+    }
+
+    // Respawning empties the inventory; a dungeon and the prologue put the player's own one back on exit, over anything given inside
+    private boolean wouldLoseItems(Player player) {
+        if (player.isDead() || player.getPersistentDataContainer().has(ONBOARDING) && Bukkit.getPluginManager().isPluginEnabled("MysterriaOnboarding")) {
+            return true;
+        }
+        return Bukkit.getPluginManager().isPluginEnabled("MythicDungeons")
+                && Bukkit.getServicesManager().load(MythicDungeonsService.class).isPlayerInDungeon(player);
     }
 
     private CompletableFuture<DeliveryResult> grant(PurchaseRequest request, Function<Duration, List<Node>> nodes) {

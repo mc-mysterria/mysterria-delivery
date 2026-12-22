@@ -29,11 +29,11 @@ public class DeliveryEndpoints {
 
     @OpenApi(path = "/delivery/item", methods = HttpMethod.POST, tags = "Delivery",
             summary = "Deliver an item purchase",
-            description = "Runs the purchase's metadata.commands for the player, or queues them until the player joins",
+            description = "Runs the purchase's metadata.commands for the player, or queues them until the player is online and outside dungeons and the prologue",
             requestBody = @OpenApiRequestBody(content = @OpenApiContent(from = PurchaseRequest.class), required = true),
             responses = {
                     @OpenApiResponse(status = "200", description = "Delivered, or already delivered earlier", content = @OpenApiContent(from = DeliveryResult.class)),
-                    @OpenApiResponse(status = "202", description = "Player offline, queued", content = @OpenApiContent(from = DeliveryResult.class)),
+                    @OpenApiResponse(status = "202", description = "Player offline, in a dungeon or in the prologue, queued", content = @OpenApiContent(from = DeliveryResult.class)),
                     @OpenApiResponse(status = "400", description = "Invalid purchase"),
                     @OpenApiResponse(status = "500", description = "Delivery failed, safe to retry")
             })
@@ -47,7 +47,7 @@ public class DeliveryEndpoints {
             requestBody = @OpenApiRequestBody(content = @OpenApiContent(from = VoteReward.class), required = true),
             responses = {
                     @OpenApiResponse(status = "200", description = "Delivered, or already delivered earlier", content = @OpenApiContent(from = DeliveryResult.class)),
-                    @OpenApiResponse(status = "202", description = "Player offline, queued", content = @OpenApiContent(from = DeliveryResult.class)),
+                    @OpenApiResponse(status = "202", description = "Player offline, in a dungeon or in the prologue, queued", content = @OpenApiContent(from = DeliveryResult.class)),
                     @OpenApiResponse(status = "400", description = "Invalid vote reward"),
                     @OpenApiResponse(status = "500", description = "Delivery failed, safe to retry")
             })
