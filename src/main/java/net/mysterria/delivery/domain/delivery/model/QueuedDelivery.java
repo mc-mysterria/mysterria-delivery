@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
 import java.util.UUID;
 
 @Data
@@ -21,4 +22,6 @@ public class QueuedDelivery {
     private String queuedAt;
     private int retryCount;
     private String failureReason;
+    /** The commands that worked already, so a retry runs only the missing ones. */
+    private List<String> done;
 }

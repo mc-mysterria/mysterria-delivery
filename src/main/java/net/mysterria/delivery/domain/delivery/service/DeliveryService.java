@@ -20,6 +20,7 @@ import net.playavalon.mythicdungeons.api.MythicDungeonsService;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.CommandException;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 
 import java.time.Duration;
@@ -27,7 +28,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,12 +65,17 @@ public class DeliveryService {
         requireAllowed(commands);
 
         DeliveryResult existing = existingResult(request.getPurchaseId());
-        if (existing != null) {
+        if (existing != null && !(request.isRetry() && existing.getStatus() == DeliveryStatus.QUEUED)) {
             return existing;
+        }
+        if (ledger.isFailed(request.getPurchaseId()) && !request.isRetry()) {
+            throw new IllegalStateException("Gave up on " + request.getPurchaseId() + ", staff have to send it again");
         }
         Player player = Bukkit.getPlayer(playerUuid);
         if (player == null || wouldLoseItems(player)) {
-            ledger.queue(queued(request.getPurchaseId(), playerUuid, request.getNickname(), request, null));
+            QueuedDelivery waiting = queued(request.getPurchaseId(), playerUuid, request.getNickname(), request, null);
+            waiting.setDone(ledger.done(request.getPurchaseId()));
+            ledger.queue(waiting);
             if (player != null) {
                 deliverLater(playerUuid);
             }
@@ -129,12 +135,12 @@ public class DeliveryService {
             return;
         }
         for (QueuedDelivery delivery : ledger.queuedFor(playerUuid)) {
-            // Off the queue before its commands run, so a crash in the middle cannot deliver it twice.
-            ledger.unqueue(delivery.getPurchaseId());
             try {
                 if (delivery.getPurchaseRequest() != null) {
                     runItem(player, delivery.getPurchaseRequest());
                 } else {
+                    // Off the queue before its command runs, so a crash in the middle cannot deliver it twice.
+                    ledger.unqueue(delivery.getPurchaseId());
                     runVote(player, delivery.getVoteReward());
                 }
             } catch (IllegalStateException e) {
@@ -209,8 +215,22 @@ public class DeliveryService {
             request.getMetadata().forEach((key, value) -> placeholders.putIfAbsent(key, String.valueOf(value)));
         }
 
-        List<String> failed = runCommands(request.getPurchaseId(), request.metadataList("commands"), placeholders);
-        if (!failed.isEmpty()) return retryRest(player, request, failed);
+        List<String> done = new ArrayList<>(ledger.done(request.getPurchaseId()));
+        List<String> missing = request.metadataList("commands").stream().filter(command -> !done.contains(command)).toList();
+        // Off the queue before its commands run, so a crash in the middle cannot deliver it twice.
+        ledger.unqueue(request.getPurchaseId());
+        List<String> failed = missing.isEmpty() ? List.of() : runCommands(request.getPurchaseId(), missing, placeholders);
+        if (failed.size() == missing.size() && !failed.isEmpty()) {
+            String reason = "No delivery command succeeded for " + request.getPurchaseId();
+            if (!done.isEmpty()) {
+                ledger.markFailed(rest(player, request, done), reason);
+            }
+            throw new IllegalStateException(reason);
+        }
+        if (!failed.isEmpty()) {
+            missing.stream().filter(command -> !failed.contains(command)).forEach(done::add);
+            return retryRest(player, request, failed, done);
+        }
         ledger.markDelivered(request.getPurchaseId());
         DeliveryResult result = DeliveryResult.delivered(request.getPurchaseId(), List.of());
         announcements.announcePurchase(player, ServiceCategory.fromBackendName(request.getServiceCategory()), request.getServiceName());
@@ -218,14 +238,16 @@ public class DeliveryService {
     }
 
     private DeliveryResult runVote(Player player, VoteReward reward) {
-        runCommands(reward.getPurchaseId(), List.of(reward.getCommand()), Map.of());
+        if (!runCommands(reward.getPurchaseId(), List.of(reward.getCommand()), Map.of()).isEmpty()) {
+            throw new IllegalStateException("The vote command failed for " + reward.getPurchaseId());
+        }
         ledger.markDelivered(reward.getPurchaseId());
         DeliveryResult result = DeliveryResult.delivered(reward.getPurchaseId(), List.of());
         announcements.announceVote(player, reward.getAmount());
         return result;
     }
 
-    /** @return the templates whose command failed; throws when none succeeded */
+    /** @return the templates whose command failed */
     private List<String> runCommands(String purchaseId, List<String> templates, Map<String, String> placeholders) {
         List<String> failed = new ArrayList<>();
         for (String template : templates) {
@@ -235,14 +257,16 @@ public class DeliveryService {
                 failed.add(template);
             }
         }
-        if (failed.size() == templates.size()) {
-            throw new IllegalStateException("No delivery command succeeded for " + purchaseId);
-        }
         return failed;
     }
 
     private boolean dispatch(String command) {
         try {
+            String[] words = command.strip().replaceFirst("^/", "").split("\\s+");
+            // dispatchCommand says true for every command that exists, even when the command itself reports a failure
+            if (Bukkit.getCommandMap().getCommand(words[0]) instanceof PluginCommand own) {
+                return own.execute(Bukkit.getConsoleSender(), words[0], Arrays.copyOfRange(words, 1, words.length));
+            }
             return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
         } catch (CommandException e) {
             plugin.getLogger().log(Level.SEVERE, "Delivery command failed: " + command, e);
@@ -251,13 +275,16 @@ public class DeliveryService {
     }
 
     /** Queues only the commands that failed; the player gets them on their next join. */
-    private DeliveryResult retryRest(Player player, PurchaseRequest request, List<String> failed) {
+    private DeliveryResult retryRest(Player player, PurchaseRequest request, List<String> failed, List<String> done) {
         plugin.getLogger().severe("Purchase " + request.getPurchaseId() + " was delivered partially, these commands are retried: " + failed);
-        Map<String, Object> metadata = new HashMap<>(request.getMetadata());
-        metadata.put("commands", failed);
-        request.setMetadata(metadata);
-        ledger.queue(queued(request.getPurchaseId(), player.getUniqueId(), player.getName(), request, null));
+        ledger.queue(rest(player, request, done));
         return DeliveryResult.of(request.getPurchaseId(), DeliveryStatus.QUEUED);
+    }
+
+    private static QueuedDelivery rest(Player player, PurchaseRequest request, List<String> done) {
+        QueuedDelivery rest = queued(request.getPurchaseId(), player.getUniqueId(), player.getName(), request, null);
+        rest.setDone(done);
+        return rest;
     }
 
     private void retryLater(QueuedDelivery delivery, String reason) {
