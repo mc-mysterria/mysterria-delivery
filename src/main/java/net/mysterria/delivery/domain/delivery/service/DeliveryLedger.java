@@ -53,7 +53,18 @@ public class DeliveryLedger {
         return state.queued.containsKey(purchaseId);
     }
 
+    public synchronized boolean isFailed(String purchaseId) {
+        return state.failed.containsKey(purchaseId);
+    }
+
+    /** The commands of a purchase that worked in an earlier, incomplete delivery. */
+    public synchronized List<String> done(String purchaseId) {
+        QueuedDelivery earlier = state.queued.getOrDefault(purchaseId, state.failed.get(purchaseId));
+        return earlier == null || earlier.getDone() == null ? List.of() : earlier.getDone();
+    }
+
     public synchronized void queue(QueuedDelivery delivery) {
+        state.failed.remove(delivery.getPurchaseId());
         state.queued.put(delivery.getPurchaseId(), delivery);
         save();
     }
@@ -68,6 +79,8 @@ public class DeliveryLedger {
     }
 
     public synchronized void markDelivered(String purchaseId) {
+        state.queued.remove(purchaseId);
+        state.failed.remove(purchaseId);
         state.delivered.put(purchaseId, Instant.now().toString());
         save();
     }
@@ -79,6 +92,7 @@ public class DeliveryLedger {
 
     public synchronized void markFailed(QueuedDelivery delivery, String reason) {
         delivery.setFailureReason(reason);
+        state.queued.remove(delivery.getPurchaseId());
         state.failed.put(delivery.getPurchaseId(), delivery);
         save();
     }

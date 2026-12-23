@@ -50,4 +50,23 @@ class DeliveryLedgerTest {
         assertEquals(0, restarted.queuedFor(PLAYER).size());
         assertFalse(new DeliveryLedger(folder.toFile(), LOGGER).isQueued("p-3"));
     }
+
+    @Test
+    void whatThePlayerAlreadyGotIsRememberedUntilTheRestArrives(@TempDir Path folder) {
+        DeliveryLedger ledger = new DeliveryLedger(folder.toFile(), LOGGER);
+        QueuedDelivery rest = QueuedDelivery.builder().purchaseId("p-4").playerUuid(PLAYER).done(List.of("mwskin unlock {player} A b")).build();
+        ledger.queue(rest);
+        ledger.markFailed(rest, "no");
+
+        DeliveryLedger restarted = new DeliveryLedger(folder.toFile(), LOGGER);
+        assertTrue(restarted.isFailed("p-4"));
+        assertFalse(restarted.isQueued("p-4"));
+        assertEquals(List.of("mwskin unlock {player} A b"), restarted.done("p-4"));
+
+        restarted.queue(rest);
+        assertFalse(restarted.isFailed("p-4"));
+        restarted.markDelivered("p-4");
+        assertFalse(restarted.isQueued("p-4"));
+        assertEquals(List.of(), restarted.done("p-4"));
+    }
 }

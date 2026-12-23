@@ -36,6 +36,8 @@ public class PurchaseRequest {
     private String expiresAt;
     @JsonAlias("amount")
     private Integer quantity;
+    /** Staff send it again, so what was given up on is tried once more, with the commands the store has now. */
+    private boolean retry;
 
     public List<String> metadataList(String key) {
         Object value = metadata != null ? metadata.get(key) : null;
