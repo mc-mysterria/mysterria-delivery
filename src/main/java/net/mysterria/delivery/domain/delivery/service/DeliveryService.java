@@ -76,13 +76,9 @@ public class DeliveryService {
             throw new IllegalStateException("Gave up on " + request.getPurchaseId() + ", staff have to send it again");
         }
         Player player = Bukkit.getPlayer(playerUuid);
-        boolean ready = player != null && !wouldLoseItems(player);
-        if (ready && !ledger.isQueued(request.getPurchaseId())) {
-            return runItem(player, request);
-        }
         QueuedDelivery waiting = queued(request.getPurchaseId(), playerUuid, request.getNickname(), request, null);
         waiting.setDone(ledger.done(request.getPurchaseId()));
-        return ready ? start(waiting) : keepQueued(waiting, player);
+        return player == null || wouldLoseItems(player) ? keepQueued(waiting, player) : start(waiting);
     }
 
     public CompletableFuture<DeliveryResult> deliverVote(VoteReward reward) {
@@ -97,11 +93,12 @@ public class DeliveryService {
         if (existing != null) {
             return ledger.written().thenApply(saved -> existing);
         }
-        Player player = Bukkit.getPlayer(playerUuid);
-        if (player == null || wouldLoseItems(player)) {
-            return keepQueued(queued(reward.getPurchaseId(), playerUuid, reward.getPlayer(), null, reward), player);
+        if (ledger.isInterrupted(reward.getPurchaseId())) {
+            throw new IllegalStateException("The server stopped during " + reward.getPurchaseId() + ", staff have to check what the player got");
         }
-        return runVote(player, reward);
+        Player player = Bukkit.getPlayer(playerUuid);
+        QueuedDelivery waiting = queued(reward.getPurchaseId(), playerUuid, reward.getPlayer(), null, reward);
+        return player == null || wouldLoseItems(player) ? keepQueued(waiting, player) : start(waiting);
     }
 
     public CompletableFuture<DeliveryResult> deliverSubscription(PurchaseRequest request) {
@@ -138,15 +135,16 @@ public class DeliveryService {
         }
     }
 
-    /** Runs a queued delivery once the disk no longer has it as queued; until then a second request for it is answered 'queued'. */
+    /** Runs a delivery once the disk has it as started; until then a second request for it is answered 'queued'. */
     private CompletableFuture<DeliveryResult> start(QueuedDelivery delivery) {
+        boolean wasQueued = ledger.isQueued(delivery.getPurchaseId());
         starting.put(delivery.getPurchaseId(), delivery);
         return ledger.start(delivery)
-                .handleAsync((saved, error) -> runStarted(delivery, error), Bukkit.getScheduler().getMainThreadExecutor(plugin))
+                .handleAsync((saved, error) -> runStarted(delivery, wasQueued, error), Bukkit.getScheduler().getMainThreadExecutor(plugin))
                 .thenCompose(result -> result);
     }
 
-    private CompletableFuture<DeliveryResult> runStarted(QueuedDelivery delivery, Throwable notSaved) {
+    private CompletableFuture<DeliveryResult> runStarted(QueuedDelivery delivery, boolean wasQueued, Throwable notSaved) {
         try {
             Player player = Bukkit.getPlayer(delivery.getPlayerUuid());
             if (notSaved != null || player == null || wouldLoseItems(player)) {
@@ -154,7 +152,11 @@ public class DeliveryService {
             }
             return delivery.getPurchaseRequest() != null ? runItem(player, delivery.getPurchaseRequest()) : runVote(player, delivery.getVoteReward());
         } catch (IllegalStateException e) {
-            retryLater(delivery, e.getMessage());
+            if (wasQueued) {
+                retryLater(delivery, e.getMessage());
+            } else {
+                ledger.cancel(delivery.getPurchaseId());
+            }
             return CompletableFuture.failedFuture(e);
         } finally {
             starting.remove(delivery.getPurchaseId());

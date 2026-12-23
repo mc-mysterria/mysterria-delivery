@@ -132,7 +132,7 @@ Commands support the following placeholders:
 ## Queue System
 
 - Items, keys, tools and vote rewards are queued if the player is offline, dead, inside a MythicDungeons instance or in the onboarding prologue
-- Queue is saved to `ledger.json` and persists across restarts. One writer thread writes it; a queued delivery runs only after it is off the queue on disk, and a request is answered only after its outcome is there
+- Queue is saved to `ledger.json` and persists across restarts. One writer thread writes it; a delivery runs only after `ledger.json` has it as started, and a request is answered only after its outcome is there
 - A delivery cut off by a crash waits under `failed` in `ledger.json` (`/delivery status`), so it is neither repeated nor lost: check what the player got, then send it again with `retry`
 - Deliveries are processed automatically when the player joins, or within five seconds of leaving the dungeon or the prologue
 - Failed deliveries are retried up to `maxRetries` times

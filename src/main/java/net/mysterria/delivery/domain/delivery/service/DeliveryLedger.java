@@ -102,17 +102,37 @@ public class DeliveryLedger {
         });
     }
 
+    /** The server stopped in the middle of it, so nobody knows what the player got. */
+    public synchronized boolean isInterrupted(String purchaseId) {
+        QueuedDelivery failed = state.failed.get(purchaseId);
+        return failed != null && INTERRUPTED.equals(failed.getFailureReason());
+    }
+
     /**
-     * Takes a queued delivery off the queue on disk before its commands run, so a crash in the middle cannot deliver it twice.
-     * It waits under 'failed' there, so that crash does not lose it either. In memory it stays queued until its outcome is recorded.
+     * Takes a delivery off the queue on disk before its commands run, so a crash in the middle cannot deliver it twice.
+     * It waits under 'failed' there, so that crash does not lose it either. In memory it is queued until its outcome is recorded.
      */
     public synchronized CompletableFuture<Void> start(QueuedDelivery delivery) {
         String purchaseId = delivery.getPurchaseId();
         JsonObject entry = GSON.toJsonTree(delivery).getAsJsonObject();
         entry.addProperty("failureReason", INTERRUPTED);
+        state.queued.put(purchaseId, delivery);
         return write(file -> {
             file.getAsJsonObject("queued").remove(purchaseId);
             file.getAsJsonObject("failed").add(purchaseId, entry);
+        });
+    }
+
+    /** Undoes the start of a delivery that was not queued before and gave the player nothing. */
+    public synchronized CompletableFuture<Void> cancel(String purchaseId) {
+        state.queued.remove(purchaseId);
+        QueuedDelivery failed = state.failed.get(purchaseId);
+        JsonElement entry = failed == null ? null : GSON.toJsonTree(failed);
+        return write(file -> {
+            file.getAsJsonObject("failed").remove(purchaseId);
+            if (entry != null) {
+                file.getAsJsonObject("failed").add(purchaseId, entry);
+            }
         });
     }
 

@@ -96,6 +96,27 @@ class DeliveryLedgerTest {
     }
 
     @Test
+    void aFirstDeliveryIsOnDiskBeforeItRunsAndForgottenWhenItGaveNothing(@TempDir Path folder) {
+        DeliveryLedger ledger = new DeliveryLedger(folder.toFile(), LOGGER);
+        QueuedDelivery first = QueuedDelivery.builder().purchaseId("p-8").playerUuid(PLAYER).build();
+        ledger.start(first).join();
+        assertTrue(ledger.isQueued("p-8"));
+        assertFalse(ledger.isInterrupted("p-8"));
+        assertTrue(new DeliveryLedger(folder.toFile(), LOGGER).isInterrupted("p-8"));
+
+        ledger.cancel("p-8").join();
+        assertFalse(ledger.isQueued("p-8"));
+        assertFalse(new DeliveryLedger(folder.toFile(), LOGGER).isFailed("p-8"));
+
+        ledger.markFailed(first, "no").join();
+        ledger.start(first).join();
+        ledger.cancel("p-8").join();
+        DeliveryLedger restarted = new DeliveryLedger(folder.toFile(), LOGGER);
+        assertTrue(restarted.isFailed("p-8"));
+        assertFalse(restarted.isInterrupted("p-8") || restarted.isQueued("p-8"));
+    }
+
+    @Test
     void aFailedWriteIsReportedAndGoesWithTheNextOne(@TempDir Path folder) throws Exception {
         DeliveryLedger ledger = new DeliveryLedger(folder.toFile(), LOGGER);
         Path inTheWay = Files.createDirectory(folder.resolve("ledger.json.tmp"));
