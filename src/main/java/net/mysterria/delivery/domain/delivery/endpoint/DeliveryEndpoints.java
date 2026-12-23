@@ -38,8 +38,8 @@ public class DeliveryEndpoints {
                     @OpenApiResponse(status = "500", description = "Delivery failed, safe to retry")
             })
     @BridgeEventHandler(scopes = "delivery", logRequests = true, mainThread = true)
-    public BridgeApiResponse<DeliveryResult> deliverItem(@BridgeRequestBody PurchaseRequest request) {
-        return respond(() -> deliveryService.deliverItem(request));
+    public CompletableFuture<BridgeApiResponse<DeliveryResult>> deliverItem(@BridgeRequestBody PurchaseRequest request) {
+        return respondAsync(() -> deliveryService.deliverItem(request));
     }
 
     @OpenApi(path = "/delivery/vote", methods = HttpMethod.POST, tags = "Delivery",
@@ -52,8 +52,8 @@ public class DeliveryEndpoints {
                     @OpenApiResponse(status = "500", description = "Delivery failed, safe to retry")
             })
     @BridgeEventHandler(scopes = "delivery", logRequests = true, mainThread = true)
-    public BridgeApiResponse<DeliveryResult> deliverVote(@BridgeRequestBody VoteReward reward) {
-        return respond(() -> deliveryService.deliverVote(reward));
+    public CompletableFuture<BridgeApiResponse<DeliveryResult>> deliverVote(@BridgeRequestBody VoteReward reward) {
+        return respondAsync(() -> deliveryService.deliverVote(reward));
     }
 
     @OpenApi(path = "/delivery/subscription", methods = HttpMethod.POST, tags = "Delivery",
@@ -82,14 +82,6 @@ public class DeliveryEndpoints {
     @BridgeEventHandler(scopes = "delivery", logRequests = true, mainThread = true)
     public CompletableFuture<BridgeApiResponse<DeliveryResult>> deliverPermission(@BridgeRequestBody PurchaseRequest request) {
         return respondAsync(() -> deliveryService.deliverPermissions(request));
-    }
-
-    private BridgeApiResponse<DeliveryResult> respond(Supplier<DeliveryResult> delivery) {
-        try {
-            return success(delivery.get());
-        } catch (RuntimeException e) {
-            return failure(e);
-        }
     }
 
     private CompletableFuture<BridgeApiResponse<DeliveryResult>> respondAsync(Supplier<CompletableFuture<DeliveryResult>> delivery) {

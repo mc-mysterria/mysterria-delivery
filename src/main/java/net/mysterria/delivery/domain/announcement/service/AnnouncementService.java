@@ -1,5 +1,6 @@
 package net.mysterria.delivery.domain.announcement.service;
 
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.mysterria.delivery.MysterriaDelivery;
 import net.mysterria.delivery.config.DeliveryConfig;
@@ -24,17 +25,21 @@ public class AnnouncementService {
 
     private final MysterriaDelivery plugin;
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
-    private final Map<String, YamlConfiguration> translations = new HashMap<>();
+    private Map<String, YamlConfiguration> translations;
     private DeliveryConfig config;
 
     public AnnouncementService(MysterriaDelivery plugin, DeliveryConfig config) {
         this.plugin = plugin;
-        reload(config);
+        apply(config, readTranslations());
     }
 
-    public void reload(DeliveryConfig config) {
+    public void apply(DeliveryConfig config, Map<String, YamlConfiguration> translations) {
         this.config = config;
-        translations.clear();
+        this.translations = translations;
+    }
+
+    public Map<String, YamlConfiguration> readTranslations() {
+        Map<String, YamlConfiguration> translations = new HashMap<>();
         for (String language : new String[]{"en", "uk"}) {
             YamlConfiguration translation = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "translations/" + language + ".yml"));
             try (Reader defaults = new InputStreamReader(plugin.getResource("translations/" + language + ".yml"), StandardCharsets.UTF_8)) {
@@ -44,6 +49,7 @@ public class AnnouncementService {
             }
             translations.put(language, translation);
         }
+        return translations;
     }
 
     public void announcePurchase(Player purchaser, ServiceCategory category, String service) {
@@ -58,13 +64,18 @@ public class AnnouncementService {
         if (!config.isAnnouncementsEnabled()) {
             return;
         }
+        Map<String, Component> messages = new HashMap<>();
         for (Player viewer : config.isAnnouncementGlobal() ? Bukkit.getOnlinePlayers() : List.of(subject)) {
             String language = viewer.locale().getLanguage().equals("uk") ? "uk" : DEFAULT_LANGUAGE;
-            String message = translations.get(language).getString(key, translations.get(DEFAULT_LANGUAGE).getString("announcement.fallback"));
-            for (Map.Entry<String, String> placeholder : placeholders.entrySet()) {
-                message = message.replace("{" + placeholder.getKey() + "}", miniMessage.escapeTags(placeholder.getValue()));
-            }
-            viewer.sendMessage(miniMessage.deserialize(message));
+            viewer.sendMessage(messages.computeIfAbsent(language, ignored -> message(language, key, placeholders)));
         }
+    }
+
+    private Component message(String language, String key, Map<String, String> placeholders) {
+        String message = translations.get(language).getString(key, translations.get(DEFAULT_LANGUAGE).getString("announcement.fallback"));
+        for (Map.Entry<String, String> placeholder : placeholders.entrySet()) {
+            message = message.replace("{" + placeholder.getKey() + "}", miniMessage.escapeTags(placeholder.getValue()));
+        }
+        return miniMessage.deserialize(message);
     }
 }

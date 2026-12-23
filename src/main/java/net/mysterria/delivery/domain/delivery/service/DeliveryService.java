@@ -1,6 +1,7 @@
 package net.mysterria.delivery.domain.delivery.service;
 
 import lombok.AllArgsConstructor;
+import lombok.Getter;
 import lombok.Setter;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.model.data.TemporaryNodeMergeStrategy;
@@ -52,10 +53,13 @@ public class DeliveryService {
     private final DeliveryLedger ledger;
     private final AnnouncementService announcements;
     private final Set<UUID> held = new HashSet<>();
+    /** Off the queue on disk, or on the way there, but their commands have not run yet. */
+    private final Map<String, QueuedDelivery> starting = new LinkedHashMap<>();
+    @Getter
     @Setter
     private DeliveryConfig config;
 
-    public DeliveryResult deliverItem(PurchaseRequest request) {
+    public CompletableFuture<DeliveryResult> deliverItem(PurchaseRequest request) {
         requirePurchaseId(request.getPurchaseId());
         UUID playerUuid = parseUuid(request.getMinecraftUuid());
         List<String> commands = request.metadataList("commands");
@@ -65,26 +69,23 @@ public class DeliveryService {
         requireAllowed(commands);
 
         DeliveryResult existing = existingResult(request.getPurchaseId());
-        if (existing != null && !(request.isRetry() && existing.getStatus() == DeliveryStatus.QUEUED)) {
-            return existing;
+        if (existing != null && !(request.isRetry() && existing.getStatus() == DeliveryStatus.QUEUED && !starting.containsKey(request.getPurchaseId()))) {
+            return ledger.written().thenApply(saved -> existing);
         }
         if (ledger.isFailed(request.getPurchaseId()) && !request.isRetry()) {
             throw new IllegalStateException("Gave up on " + request.getPurchaseId() + ", staff have to send it again");
         }
         Player player = Bukkit.getPlayer(playerUuid);
-        if (player == null || wouldLoseItems(player)) {
-            QueuedDelivery waiting = queued(request.getPurchaseId(), playerUuid, request.getNickname(), request, null);
-            waiting.setDone(ledger.done(request.getPurchaseId()));
-            ledger.queue(waiting);
-            if (player != null) {
-                deliverLater(playerUuid);
-            }
-            return DeliveryResult.of(request.getPurchaseId(), DeliveryStatus.QUEUED);
+        boolean ready = player != null && !wouldLoseItems(player);
+        if (ready && !ledger.isQueued(request.getPurchaseId())) {
+            return runItem(player, request);
         }
-        return runItem(player, request);
+        QueuedDelivery waiting = queued(request.getPurchaseId(), playerUuid, request.getNickname(), request, null);
+        waiting.setDone(ledger.done(request.getPurchaseId()));
+        return ready ? start(waiting) : keepQueued(waiting, player);
     }
 
-    public DeliveryResult deliverVote(VoteReward reward) {
+    public CompletableFuture<DeliveryResult> deliverVote(VoteReward reward) {
         requirePurchaseId(reward.getPurchaseId());
         UUID playerUuid = parseUuid(reward.getMinecraftUUID());
         if (reward.getCommand() == null || reward.getCommand().isBlank()) {
@@ -94,15 +95,11 @@ public class DeliveryService {
 
         DeliveryResult existing = existingResult(reward.getPurchaseId());
         if (existing != null) {
-            return existing;
+            return ledger.written().thenApply(saved -> existing);
         }
         Player player = Bukkit.getPlayer(playerUuid);
         if (player == null || wouldLoseItems(player)) {
-            ledger.queue(queued(reward.getPurchaseId(), playerUuid, reward.getPlayer(), null, reward));
-            if (player != null) {
-                deliverLater(playerUuid);
-            }
-            return DeliveryResult.of(reward.getPurchaseId(), DeliveryStatus.QUEUED);
+            return keepQueued(queued(reward.getPurchaseId(), playerUuid, reward.getPlayer(), null, reward), player);
         }
         return runVote(player, reward);
     }
@@ -135,18 +132,46 @@ public class DeliveryService {
             return;
         }
         for (QueuedDelivery delivery : ledger.queuedFor(playerUuid)) {
-            try {
-                if (delivery.getPurchaseRequest() != null) {
-                    runItem(player, delivery.getPurchaseRequest());
-                } else {
-                    // Off the queue before its command runs, so a crash in the middle cannot deliver it twice.
-                    ledger.unqueue(delivery.getPurchaseId());
-                    runVote(player, delivery.getVoteReward());
-                }
-            } catch (IllegalStateException e) {
-                retryLater(delivery, e.getMessage());
+            if (!starting.containsKey(delivery.getPurchaseId())) {
+                start(delivery);
             }
         }
+    }
+
+    /** Runs a queued delivery once the disk no longer has it as queued; until then a second request for it is answered 'queued'. */
+    private CompletableFuture<DeliveryResult> start(QueuedDelivery delivery) {
+        starting.put(delivery.getPurchaseId(), delivery);
+        return ledger.start(delivery)
+                .handleAsync((saved, error) -> runStarted(delivery, error), Bukkit.getScheduler().getMainThreadExecutor(plugin))
+                .thenCompose(result -> result);
+    }
+
+    private CompletableFuture<DeliveryResult> runStarted(QueuedDelivery delivery, Throwable notSaved) {
+        try {
+            Player player = Bukkit.getPlayer(delivery.getPlayerUuid());
+            if (notSaved != null || player == null || wouldLoseItems(player)) {
+                return keepQueued(delivery, player);
+            }
+            return delivery.getPurchaseRequest() != null ? runItem(player, delivery.getPurchaseRequest()) : runVote(player, delivery.getVoteReward());
+        } catch (IllegalStateException e) {
+            retryLater(delivery, e.getMessage());
+            return CompletableFuture.failedFuture(e);
+        } finally {
+            starting.remove(delivery.getPurchaseId());
+        }
+    }
+
+    private CompletableFuture<DeliveryResult> keepQueued(QueuedDelivery delivery, Player player) {
+        if (player != null) {
+            deliverLater(delivery.getPlayerUuid());
+        }
+        return ledger.queue(delivery).thenApply(saved -> DeliveryResult.of(delivery.getPurchaseId(), DeliveryStatus.QUEUED));
+    }
+
+    /** Puts back on the queue what was taken off it and never ran. */
+    public void shutdown() {
+        starting.values().forEach(ledger::queue);
+        starting.clear();
     }
 
     public int queuedCount() {
@@ -182,30 +207,32 @@ public class DeliveryService {
 
         DeliveryResult existing = existingResult(request.getPurchaseId());
         if (existing != null) {
-            return CompletableFuture.completedFuture(existing);
+            return ledger.written().thenApply(saved -> existing);
         }
-        ledger.markDelivered(request.getPurchaseId());
-
+        // On disk before the grant, so a crash in between cannot extend it twice.
         // Renewals must extend the running node; plain add() refuses a second temporary node for the same group
-        return luckPerms.getUserManager()
-                .modifyUser(playerUuid, user -> granted.forEach(node -> user.data().add(node, TemporaryNodeMergeStrategy.ADD_NEW_DURATION_TO_EXISTING)))
+        return ledger.markDelivered(request.getPurchaseId())
+                .thenCompose(saved -> luckPerms.getUserManager().modifyUser(playerUuid, user -> granted.forEach(node ->
+                        user.data().add(node, TemporaryNodeMergeStrategy.ADD_NEW_DURATION_TO_EXISTING))))
                 .thenApply(ignored -> {
                     plugin.getLogger().info("Granted " + request.getServiceName() + " (" + request.getPurchaseId() + ") to " + playerUuid);
-                    Bukkit.getScheduler().runTask(plugin, () -> {
-                        Player player = Bukkit.getPlayer(playerUuid);
-                        if (player != null) {
-                            announcements.announcePurchase(player, ServiceCategory.fromBackendName(request.getServiceCategory()), request.getServiceName());
-                        }
-                    });
+                    // a refused task here would undo the delivered mark of a grant that went through
+                    if (plugin.isEnabled()) {
+                        Bukkit.getScheduler().runTask(plugin, () -> {
+                            Player player = Bukkit.getPlayer(playerUuid);
+                            if (player != null) {
+                                announcements.announcePurchase(player, ServiceCategory.fromBackendName(request.getServiceCategory()), request.getServiceName());
+                            }
+                        });
+                    }
                     return DeliveryResult.delivered(request.getPurchaseId(), List.of());
                 })
-                .exceptionally(error -> {
-                    ledger.unmarkDelivered(request.getPurchaseId());
-                    throw new CompletionException(new IllegalStateException("LuckPerms failed to save " + request.getPurchaseId(), error));
-                });
+                .exceptionallyCompose(error -> ledger.unmarkDelivered(request.getPurchaseId()).handle((saved, unsaved) -> {
+                    throw new CompletionException(new IllegalStateException("Could not grant " + request.getPurchaseId(), error));
+                }));
     }
 
-    private DeliveryResult runItem(Player player, PurchaseRequest request) {
+    private CompletableFuture<DeliveryResult> runItem(Player player, PurchaseRequest request) {
         Map<String, String> placeholders = new LinkedHashMap<>();
         placeholders.put("player", player.getName());
         placeholders.put("uuid", player.getUniqueId().toString());
@@ -217,8 +244,6 @@ public class DeliveryService {
 
         List<String> done = new ArrayList<>(ledger.done(request.getPurchaseId()));
         List<String> missing = request.metadataList("commands").stream().filter(command -> !done.contains(command)).toList();
-        // Off the queue before its commands run, so a crash in the middle cannot deliver it twice.
-        ledger.unqueue(request.getPurchaseId());
         List<String> failed = missing.isEmpty() ? List.of() : runCommands(request.getPurchaseId(), missing, placeholders);
         if (failed.size() == missing.size() && !failed.isEmpty()) {
             String reason = "No delivery command succeeded for " + request.getPurchaseId();
@@ -231,20 +256,20 @@ public class DeliveryService {
             missing.stream().filter(command -> !failed.contains(command)).forEach(done::add);
             return retryRest(player, request, failed, done);
         }
-        ledger.markDelivered(request.getPurchaseId());
+        CompletableFuture<Void> saved = ledger.markDelivered(request.getPurchaseId());
         DeliveryResult result = DeliveryResult.delivered(request.getPurchaseId(), List.of());
         announcements.announcePurchase(player, ServiceCategory.fromBackendName(request.getServiceCategory()), request.getServiceName());
-        return result;
+        return saved.thenApply(ignored -> result);
     }
 
-    private DeliveryResult runVote(Player player, VoteReward reward) {
+    private CompletableFuture<DeliveryResult> runVote(Player player, VoteReward reward) {
         if (!runCommands(reward.getPurchaseId(), List.of(reward.getCommand()), Map.of()).isEmpty()) {
             throw new IllegalStateException("The vote command failed for " + reward.getPurchaseId());
         }
-        ledger.markDelivered(reward.getPurchaseId());
+        CompletableFuture<Void> saved = ledger.markDelivered(reward.getPurchaseId());
         DeliveryResult result = DeliveryResult.delivered(reward.getPurchaseId(), List.of());
         announcements.announceVote(player, reward.getAmount());
-        return result;
+        return saved.thenApply(ignored -> result);
     }
 
     /** @return the templates whose command failed */
@@ -275,10 +300,9 @@ public class DeliveryService {
     }
 
     /** Queues only the commands that failed; the player gets them on their next join. */
-    private DeliveryResult retryRest(Player player, PurchaseRequest request, List<String> failed, List<String> done) {
+    private CompletableFuture<DeliveryResult> retryRest(Player player, PurchaseRequest request, List<String> failed, List<String> done) {
         plugin.getLogger().severe("Purchase " + request.getPurchaseId() + " was delivered partially, these commands are retried: " + failed);
-        ledger.queue(rest(player, request, done));
-        return DeliveryResult.of(request.getPurchaseId(), DeliveryStatus.QUEUED);
+        return ledger.queue(rest(player, request, done)).thenApply(saved -> DeliveryResult.of(request.getPurchaseId(), DeliveryStatus.QUEUED));
     }
 
     private static QueuedDelivery rest(Player player, PurchaseRequest request, List<String> done) {

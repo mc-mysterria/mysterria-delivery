@@ -18,6 +18,6 @@ public class PlayerJoinListener implements Listener {
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         UUID playerUuid = event.getPlayer().getUniqueId();
-        plugin.getServer().getScheduler().runTaskLater(plugin, () -> deliveryService.deliverQueued(playerUuid), plugin.getConfig().getLong("delivery.delayTicks"));
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> deliveryService.deliverQueued(playerUuid), deliveryService.getConfig().getJoinDelayTicks());
     }
 }

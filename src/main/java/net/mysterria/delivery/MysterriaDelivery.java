@@ -10,10 +10,12 @@ import net.mysterria.delivery.domain.delivery.endpoint.DeliveryEndpoints;
 import net.mysterria.delivery.domain.delivery.listener.PlayerJoinListener;
 import net.mysterria.delivery.domain.delivery.service.DeliveryLedger;
 import net.mysterria.delivery.domain.delivery.service.DeliveryService;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.util.List;
+import java.util.Map;
 
 @Getter
 public class MysterriaDelivery extends JavaPlugin {
@@ -53,10 +55,28 @@ public class MysterriaDelivery extends JavaPlugin {
         }
     }
 
-    public void reload() {
-        reloadConfig();
-        DeliveryConfig config = DeliveryConfig.load(getConfig());
-        announcements.reload(config);
-        deliveryService.setConfig(config);
+    @Override
+    public void onDisable() {
+        if (deliveryService != null) {
+            deliveryService.shutdown();
+        }
+        if (ledger != null) {
+            ledger.close();
+        }
+    }
+
+    /** Reads the files away from the server thread and applies them on it. */
+    public void reload(Runnable done) {
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            YamlConfiguration file = YamlConfiguration.loadConfiguration(new File(getDataFolder(), "config.yml"));
+            Map<String, YamlConfiguration> translations = announcements.readTranslations();
+            getServer().getScheduler().runTask(this, () -> {
+                file.setDefaults(getConfig().getDefaults());
+                DeliveryConfig config = DeliveryConfig.load(file);
+                announcements.apply(config, translations);
+                deliveryService.setConfig(config);
+                done.run();
+            });
+        });
     }
 }

@@ -30,8 +30,8 @@ public class DeliveryCommand {
     }
 
     private int reload(CommandContext<CommandSourceStack> context) {
-        plugin.reload();
-        context.getSource().getSender().sendMessage(Component.text("MysterriaDelivery reloaded.", NamedTextColor.GREEN));
+        CommandSender sender = context.getSource().getSender();
+        plugin.reload(() -> sender.sendMessage(Component.text("MysterriaDelivery reloaded.", NamedTextColor.GREEN)));
         return Command.SINGLE_SUCCESS;
     }
 
