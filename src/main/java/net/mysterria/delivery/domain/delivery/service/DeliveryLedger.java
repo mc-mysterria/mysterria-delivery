@@ -58,13 +58,13 @@ public class DeliveryLedger {
         save();
     }
 
-    public synchronized List<QueuedDelivery> takeQueued(UUID playerUuid) {
-        List<QueuedDelivery> taken = new ArrayList<>();
-        state.queued.values().removeIf(delivery -> delivery.getPlayerUuid().equals(playerUuid) && taken.add(delivery));
-        if (!taken.isEmpty()) {
-            save();
-        }
-        return taken;
+    public synchronized List<QueuedDelivery> queuedFor(UUID playerUuid) {
+        return state.queued.values().stream().filter(delivery -> delivery.getPlayerUuid().equals(playerUuid)).toList();
+    }
+
+    public synchronized void unqueue(String purchaseId) {
+        state.queued.remove(purchaseId);
+        save();
     }
 
     public synchronized void markDelivered(String purchaseId) {

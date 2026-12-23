@@ -33,7 +33,7 @@ class DeliveryLedgerTest {
         assertTrue(ledger.isQueued("p-1"));
         assertTrue(Files.exists(folder.resolve("ledger.json")));
         assertFalse(Files.exists(folder.resolve("queue.json")));
-        List<QueuedDelivery> taken = ledger.takeQueued(PLAYER);
+        List<QueuedDelivery> taken = ledger.queuedFor(PLAYER);
         assertEquals("100", taken.getFirst().getPurchaseRequest().metadataValue("reward"));
     }
 
@@ -45,8 +45,9 @@ class DeliveryLedgerTest {
 
         DeliveryLedger restarted = new DeliveryLedger(folder.toFile(), LOGGER);
         assertTrue(restarted.isDelivered("p-2"));
-        assertEquals(1, restarted.takeQueued(PLAYER).size());
-        assertEquals(0, restarted.takeQueued(PLAYER).size());
+        assertEquals(1, restarted.queuedFor(PLAYER).size());
+        restarted.unqueue("p-3");
+        assertEquals(0, restarted.queuedFor(PLAYER).size());
         assertFalse(new DeliveryLedger(folder.toFile(), LOGGER).isQueued("p-3"));
     }
 }
