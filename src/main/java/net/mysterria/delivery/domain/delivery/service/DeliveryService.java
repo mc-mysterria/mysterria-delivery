@@ -270,7 +270,7 @@ public class DeliveryService {
         }
         CompletableFuture<Void> saved = ledger.markDelivered(reward.getPurchaseId());
         DeliveryResult result = DeliveryResult.delivered(reward.getPurchaseId(), List.of());
-        announcements.announceVote(player, reward.getAmount());
+        announcements.announceVote(player, reward);
         return saved.thenApply(ignored -> result);
     }
 

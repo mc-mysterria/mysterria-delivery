@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.mysterria.delivery.MysterriaDelivery;
 import net.mysterria.delivery.config.DeliveryConfig;
+import net.mysterria.delivery.domain.delivery.model.VoteReward;
 import net.mysterria.delivery.domain.delivery.model.source.ServiceCategory;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -56,8 +57,9 @@ public class AnnouncementService {
         announce(purchaser, "announcement." + category.getTranslationKey(), Map.of("player", purchaser.getName(), "service", String.valueOf(service)));
     }
 
-    public void announceVote(Player voter, String amount) {
-        announce(voter, "announcement.vote", Map.of("player", voter.getName(), "amount", String.valueOf(amount)));
+    public void announceVote(Player voter, VoteReward reward) {
+        String key = "daily_bonus".equals(reward.getSource()) ? "announcement.daily_bonus" : "announcement.vote";
+        announce(voter, key, Map.of("player", voter.getName(), "amount", String.valueOf(reward.getAmount())));
     }
 
     private void announce(Player subject, String key, Map<String, String> placeholders) {
@@ -72,7 +74,11 @@ public class AnnouncementService {
     }
 
     private Component message(String language, String key, Map<String, String> placeholders) {
-        String message = translations.get(language).getString(key, translations.get(DEFAULT_LANGUAGE).getString("announcement.fallback"));
+        // the one-argument getString also looks into the jar's defaults, so an older file on the server is enough
+        String message = translations.get(language).getString(key);
+        if (message == null) {
+            message = translations.get(DEFAULT_LANGUAGE).getString("announcement.fallback");
+        }
         for (Map.Entry<String, String> placeholder : placeholders.entrySet()) {
             message = message.replace("{" + placeholder.getKey() + "}", miniMessage.escapeTags(placeholder.getValue()));
         }
