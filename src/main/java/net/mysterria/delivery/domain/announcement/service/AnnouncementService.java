@@ -16,6 +16,7 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,20 +55,24 @@ public class AnnouncementService {
     }
 
     public void announcePurchase(Player purchaser, ServiceCategory category, String service) {
-        announce(purchaser, "announcement." + category.getTranslationKey(), Map.of("player", purchaser.getName(), "service", String.valueOf(service)));
+        announce(audience(purchaser), "announcement." + category.getTranslationKey(), Map.of("player", purchaser.getName(), "service", String.valueOf(service)));
     }
 
     public void announceVote(Player voter, VoteReward reward) {
-        String key = "daily_bonus".equals(reward.getSource()) ? "announcement.daily_bonus" : "announcement.vote";
-        announce(voter, key, Map.of("player", voter.getName(), "amount", String.valueOf(reward.getAmount())));
+        boolean dailyBonus = "daily_bonus".equals(reward.getSource());
+        announce(dailyBonus ? List.of(voter) : audience(voter), dailyBonus ? "announcement.daily_bonus" : "announcement.vote", Map.of("player", voter.getName(), "amount", String.valueOf(reward.getAmount())));
     }
 
-    private void announce(Player subject, String key, Map<String, String> placeholders) {
+    private Collection<? extends Player> audience(Player subject) {
+        return config.isAnnouncementGlobal() ? Bukkit.getOnlinePlayers() : List.of(subject);
+    }
+
+    private void announce(Collection<? extends Player> viewers, String key, Map<String, String> placeholders) {
         if (!config.isAnnouncementsEnabled()) {
             return;
         }
         Map<String, Component> messages = new HashMap<>();
-        for (Player viewer : config.isAnnouncementGlobal() ? Bukkit.getOnlinePlayers() : List.of(subject)) {
+        for (Player viewer : viewers) {
             String language = viewer.locale().getLanguage().equals("uk") ? "uk" : DEFAULT_LANGUAGE;
             viewer.sendMessage(messages.computeIfAbsent(language, ignored -> message(language, key, placeholders)));
         }

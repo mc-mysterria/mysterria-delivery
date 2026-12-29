@@ -9,7 +9,7 @@ announcement:
   other: "<white><!shadow><glyph:mysterria_chat_reward></!shadow></white> <#FFCF72>Store</#FFCF72> <#8B52B8>»</#8B52B8> <#D4C0F0><#7EC8E3>{player}</#7EC8E3> purchased <#7EC8E3>{service}</#7EC8E3>. Thank you for your support."
   fallback: "<white><!shadow><glyph:mysterria_chat_reward></!shadow></white> <#FFCF72>Store</#FFCF72> <#8B52B8>»</#8B52B8> <#D4C0F0><#7EC8E3>{player}</#7EC8E3> supported the server with <#7EC8E3>{service}</#7EC8E3>. Thank you."
   vote: "<white><!shadow><glyph:mysterria_chat_reward></!shadow></white> <#FFCF72>Vote</#FFCF72> <#8B52B8>»</#8B52B8> <#D4C0F0><#7EC8E3>{player}</#7EC8E3> voted for Mysterria and received <#7EC8E3>{amount}</#7EC8E3> Emporium points."
-  daily_bonus: "<white><!shadow><glyph:mysterria_chat_reward></!shadow></white> <#FFCF72>Daily Bonus</#FFCF72> <#8B52B8>»</#8B52B8> <#D4C0F0><#7EC8E3>{player}</#7EC8E3> claimed the daily bonus on the website and received <#7EC8E3>{amount}</#7EC8E3> Emporium points."
+  daily_bonus: "<white><!shadow><glyph:mysterria_chat_reward></!shadow></white> <#FFCF72>Daily Bonus</#FFCF72> <#8B52B8>»</#8B52B8> <#D4C0F0>You claimed the daily bonus on the website and received <#7EC8E3>{amount}</#7EC8E3> Emporium points."
 
 delivery:
   success: "<white><!shadow><glyph:mysterria_chat_info></!shadow></white> <#7EDDF9>Store</#7EDDF9> <#8B52B8>»</#8B52B8> <#D4C0F0><#80FF80>Delivered.</#80FF80> Your purchase has arrived."

@@ -1,6 +1,6 @@
 announcements:
   enabled: true
-  # false = only the purchaser sees the announcement
+  # false = only the purchaser sees the announcement; the daily bonus is always told to its claimer only
   global: true
 
 delivery:
